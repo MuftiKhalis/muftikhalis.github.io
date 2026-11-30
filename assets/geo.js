@@ -76,7 +76,28 @@
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
   }
 
+  /* Optional: GeographicLib gives exact WGS84 ellipsoid results. Without it we use a sphere. */
+  var GL = null;
+  function useGeodesic(lib) {
+    GL = lib && (lib.Geodesic || (lib.geodesic && lib.geodesic.Geodesic)) ? (lib.Geodesic || lib.geodesic.Geodesic) : null;
+    return !!GL;
+  }
+  function isGeodesic() { return !!GL; }
+
+  function distance(a, b) {
+    return GL ? GL.WGS84.Inverse(a.lat, a.lng, b.lat, b.lng).s12 : haversine(a, b);
+  }
+
   function pathLength(points, closed) {
+    if (GL && points.length > 1) {
+      var poly = GL.WGS84.Polygon(!(closed && points.length > 2));
+      points.forEach(function (p) { poly.AddPoint(p.lat, p.lng); });
+      return poly.Compute(false, true).perimeter;
+    }
+    return sphericalLength(points, closed);
+  }
+
+  function sphericalLength(points, closed) {
     var sum = 0;
     for (var i = 1; i < points.length; i++) sum += haversine(points[i - 1], points[i]);
     if (closed && points.length > 2) sum += haversine(points[points.length - 1], points[0]);
@@ -86,6 +107,11 @@
   /* Polygon area in square metres (spherical excess, edges as great circles). */
   function polygonArea(points) {
     if (points.length < 3) return 0;
+    if (GL) {
+      var poly = GL.WGS84.Polygon(false);
+      points.forEach(function (p) { poly.AddPoint(p.lat, p.lng); });
+      return Math.abs(poly.Compute(false, true).area);
+    }
     var sum = 0;
     for (var i = 0; i < points.length; i++) {
       var p1 = points[i];
@@ -170,6 +196,7 @@
   var Geo = {
     parseCoords: parseCoords, toDMS: toDMS, haversine: haversine, pathLength: pathLength,
     polygonArea: polygonArea, toUTM: toUTM, fromUTM: fromUTM, utmZone: utmZone,
+    useGeodesic: useGeodesic, isGeodesic: isGeodesic, distance: distance,
   };
   if (typeof module !== "undefined") module.exports = Geo;
   else root.Geo = Geo;

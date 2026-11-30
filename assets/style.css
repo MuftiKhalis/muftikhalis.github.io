@@ -3476,3 +3476,77 @@ main > .wrap > .page-head:first-child { margin-top: var(--s-4); }
   .brand { gap: 0.5rem; font-size: 1.1rem; }
   .header-end { gap: 0.35rem; }
 }
+
+/* word game: the phone keyboard types into a hidden input over the grid */
+.wd-board { position: relative; max-width: 19rem; margin-inline: auto; }
+
+.wd-input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.wd-tap,
+.wd-used { display: none; }
+
+.wd-used { flex-wrap: wrap; justify-content: center; gap: 0.25rem; margin-top: var(--s-2); }
+
+.wd-u {
+  display: grid;
+  place-items: center;
+  width: 1.55rem;
+  height: 1.9rem;
+  background: var(--tint);
+  border-radius: 5px;
+  font: 700 0.8rem var(--font-mono);
+  text-transform: uppercase;
+}
+
+.wd-u[data-s="c"] { background: #2e7d4b; color: #fff; }
+.wd-u[data-s="p"] { background: #d7b65b; color: #14281f; }
+.wd-u[data-s="a"] { background: var(--line-strong); color: var(--paper); opacity: 0.55; }
+
+@media (pointer: coarse) {
+  .wd-kb { display: none; }
+  .wd-used { display: flex; }
+  .wd-tap { display: block; margin-top: var(--s-1); text-align: center; }
+}
+
+/* map: editable measurement */
+.vtx span {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 2px;
+  background: #fff;
+  border: 3px solid #d97706;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.4);
+  cursor: grab;
+}
+
+.seg-label span {
+  display: inline-block;
+  padding: 2px 6px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--ink);
+  font: 600 11px var(--font-mono);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.m-units { margin-top: 0.4rem; max-width: 14rem; }
+.m-units button { min-height: 2.1rem; font-size: 0.85rem; }
+.map-measure { max-width: min(24rem, calc(100% - 1.5rem)); }

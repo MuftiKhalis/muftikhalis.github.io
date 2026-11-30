@@ -106,8 +106,114 @@
   function norm(text) { return text.toLowerCase(); }
   var PAGE_NUMBER = /^(?:(?:page|halaman|hal\.?|p\.)\s*)?\d{1,4}(?:\s*(?:of|dari|\/)\s*\d{1,4})?$|^[-\u2013\u2014]\s*\d{1,4}\s*[-\u2013\u2014]$/i;
 
-  /* pages: array of arrays of items. Returns Markdown. */
-  function pdfPagesToMarkdown(pages) {
+  /* Split a line into cells wherever the gap between words is wide (a column gap). */
+  function splitCells(line) {
+    var gap = Math.max(8, line.h * 1.0);
+    var cells = [];
+    var cur = null;
+    line.items.forEach(function (it) {
+      var str = String(it.str).trim();
+      if (str === "") return;
+      var x0 = it.x;
+      var x1 = it.x + (it.w || 0);
+      if (cur && x0 - cur.x1 <= gap) {
+        cur.text += " " + str;
+        cur.x1 = Math.max(cur.x1, x1);
+      } else {
+        cur = { x0: x0, x1: x1, text: str };
+        cells.push(cur);
+      }
+    });
+    return cells;
+  }
+
+  function columnBands(rows) {
+    var iv = [];
+    rows.forEach(function (r) { r.cells.forEach(function (c) { iv.push([c.x0, c.x1]); }); });
+    iv.sort(function (a, b) { return a[0] - b[0]; });
+    var bands = [];
+    iv.forEach(function (i) {
+      var last = bands[bands.length - 1];
+      if (last && i[0] <= last[1]) last[1] = Math.max(last[1], i[1]);
+      else bands.push([i[0], i[1]]);
+    });
+    return bands;
+  }
+
+  function tableFromRows(rows) {
+    var bands = columnBands(rows);
+    if (bands.length < 2) return null;
+    var grid = rows.map(function (r) {
+      var cells = new Array(bands.length).fill("");
+      r.cells.forEach(function (c) {
+        var mid = (c.x0 + c.x1) / 2;
+        for (var b = 0; b < bands.length; b++) {
+          if (mid <= bands[b][1] + 1) {
+            cells[b] = cells[b] ? cells[b] + " " + c.text : c.text;
+            break;
+          }
+        }
+      });
+      return cells;
+    });
+    var filled = bands.map(function (_, b) { return grid.filter(function (row) { return row[b] !== ""; }).length; });
+    if (filled.some(function (n) { return n < Math.ceil(rows.length * 0.5); })) return null;
+    return tableToMd(grid);
+  }
+
+  /* Split a page's lines into plain lines and tables (runs of 2+ lines that each have 2+ cells). */
+  function segment(ls) {
+    var out = [];
+    function push(l) {
+      var last = out[out.length - 1];
+      if (last && last.lines) last.lines.push(l);
+      else out.push({ lines: [l] });
+    }
+    var i = 0;
+    while (i < ls.length) {
+      if (splitCells(ls[i]).length < 2) {
+        push(ls[i]);
+        i++;
+        continue;
+      }
+      var run = [];
+      var j = i;
+      while (j < ls.length) {
+        var c = splitCells(ls[j]);
+        if (c.length < 2) break;
+        run.push({ line: ls[j], cells: c });
+        j++;
+      }
+      var md = run.length >= 2 ? tableFromRows(run) : null;
+      if (md) {
+        out.push({ table: md });
+        i = j;
+      } else {
+        push(ls[i]);
+        i++;
+      }
+    }
+    return out;
+  }
+
+  /* OCR often drops the bullet dot but keeps the indent: 2+ short lines indented the same amount become list items. */
+  function markIndentedLists(lines, margin) {
+    var BULLET = /^([\u2022\u25e6\u25aa\u25cf\u00b7*+\-\u2013\u2014\u00bb\u00ab\u203a\u00b0\u00a4]|\d{1,3}[.)])\s/;
+    var indented = function (l) { return l.x - margin > l.h * 0.9 && l.text.length <= 90 && !BULLET.test(l.text); };
+    var i = 0;
+    while (i < lines.length) {
+      if (!indented(lines[i])) { i++; continue; }
+      var j = i + 1;
+      while (j < lines.length && indented(lines[j]) && Math.abs(lines[j].x - lines[i].x) <= lines[i].h * 0.5 &&
+             lines[j - 1].y - lines[j].y <= lines[j].h * 2.2) j++;
+      if (j - i >= 2) for (var k = i; k < j; k++) lines[k].autoBullet = true;
+      i = j;
+    }
+  }
+
+  /* pages: array of arrays of items. Returns Markdown. opts.tables === false switches table detection off. */
+  function pdfPagesToMarkdown(pages, opts) {
+    opts = opts || {};
     var pageLines = pages.map(groupLines);
 
     var sizes = [];
@@ -150,10 +256,18 @@
         out.push(text);
         para = [];
       }
-      ls.forEach(function (l) {
+      var margin = ls.length ? Math.min.apply(null, ls.map(function (l) { return l.x; })) : 0;
+      function handleLine(l) {
+        if (l.autoBullet) {
+          flush();
+          out.push("- " + l.text);
+          prev = l;
+          prev.bullet = true;
+          return;
+        }
         var ratio = l.h / body;
         var gap = prev ? prev.y - l.y : 0;
-        var bullet = /^([\u2022\u25e6\u25aa\u25cf\u00b7*\-\u2013\u2014])\s+(.*)$/.exec(l.text);
+        var bullet = /^([\u2022\u25e6\u25aa\u25cf\u00b7*+\-\u2013\u2014\u00bb\u00ab\u203a\u00b0\u00a4])\s+(.*)$/.exec(l.text);
         var numbered = /^(\d{1,3})[.)]\s+(.*)$/.exec(l.text);
 
         if (ratio >= 1.15 && l.text.length <= 120) {
@@ -187,6 +301,17 @@
         }
         prev = l;
         prev.heading = ratio >= 1.15 && l.text.length <= 120;
+      }
+      var segments = opts.tables === false ? [{ lines: ls }] : segment(ls);
+      segments.forEach(function (sg) {
+        if (sg.table) {
+          flush();
+          out.push(sg.table);
+          prev = null;
+        } else {
+          markIndentedLists(sg.lines, margin);
+          sg.lines.forEach(handleLine);
+        }
       });
       flush();
     });
@@ -197,6 +322,51 @@
       text += i === 0 ? block : (same ? "\n" : "\n\n") + block;
     });
     return text.replace(/\n{3,}/g, "\n\n") + "\n";
+  }
+
+  /* ---------- OCR result -> Markdown ---------- */
+
+  /* Tesseract blocks -> items like PDF text (y grows upwards, measured at the middle of the word). */
+  function ocrToItems(blocks, imgH) {
+    var items = [];
+    (blocks || []).forEach(function (bl) {
+      (bl.paragraphs || []).forEach(function (p) {
+        (p.lines || []).forEach(function (ln) {
+          (ln.words || []).forEach(function (w) {
+            var text = String(w.text || "").trim();
+            if (!text || w.confidence < 20 || !w.bbox) return;
+            var b = w.bbox;
+            items.push({ str: text, x: b.x0, y: imgH - (b.y0 + b.y1) / 2, h: Math.max(1, b.y1 - b.y0), w: b.x1 - b.x0 });
+          });
+        });
+      });
+    });
+    return items;
+  }
+
+  function ocrToMarkdown(blocks, imgH, opts) {
+    var items = ocrToItems(blocks, imgH);
+    return items.length ? pdfPagesToMarkdown([items], opts) : "";
+  }
+
+  /* Dark screenshots (light text on a dark background) read badly, so we invert them first. */
+  function needsInvert(rgba) {
+    var step = Math.max(1, Math.floor(rgba.length / 4 / 20000));
+    var sum = 0;
+    var n = 0;
+    for (var i = 0; i < rgba.length; i += 4 * step) {
+      sum += 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
+      n++;
+    }
+    return n > 0 && sum / n < 105;
+  }
+
+  function supportsSimd() {
+    try {
+      return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+    } catch (e) {
+      return false;
+    }
   }
 
   /* ---------- HTML -> Markdown (from DOCX via mammoth) ---------- */
@@ -228,7 +398,7 @@
   }
 
   if (typeof module !== "undefined") {
-    module.exports = { STYLE_MAP: STYLE_MAP, tableToMd: tableToMd, workbookToMd: workbookToMd, pdfPagesToMarkdown: pdfPagesToMarkdown, htmlToMd: htmlToMd, groupLines: groupLines };
+    module.exports = { ocrToItems: ocrToItems, ocrToMarkdown: ocrToMarkdown, needsInvert: needsInvert, splitCells: splitCells, STYLE_MAP: STYLE_MAP, tableToMd: tableToMd, workbookToMd: workbookToMd, pdfPagesToMarkdown: pdfPagesToMarkdown, htmlToMd: htmlToMd, groupLines: groupLines };
   }
   if (typeof document === "undefined") return;
 
@@ -241,6 +411,11 @@
   var outEl = document.getElementById("tm-out");
   var actions = document.getElementById("tm-actions");
   var nameBase = "document";
+  var pending = null; // an image pasted or dropped instead of chosen
+  var langEl = document.getElementById("tm-lang");
+  var tablesEl = document.getElementById("tm-tables");
+  var progEl = document.getElementById("tm-progress");
+  var IMAGE_EXT = /^(png|jpe?g|webp|bmp|gif)$/;
 
   function readBuffer(file) {
     return new Promise(function (resolve, reject) {
@@ -285,18 +460,87 @@
     return workbookToMd(wb, window.XLSX);
   }
 
+  /* Draw the image at a good size for OCR, and invert dark screenshots. */
+  async function prepareImage(file) {
+    var bmp = window.createImageBitmap ? await createImageBitmap(file, { imageOrientation: "from-image" }) : await new Promise(function (res, rej) {
+      var u = URL.createObjectURL(file);
+      var im = new Image();
+      im.onload = function () { URL.revokeObjectURL(u); res(im); };
+      im.onerror = rej;
+      im.src = u;
+    });
+    var w = bmp.width || bmp.naturalWidth;
+    var h = bmp.height || bmp.naturalHeight;
+    var scale = Math.min(3, Math.max(1, 1800 / w), 4000 / Math.max(w, h));
+    scale = Math.min(scale, 4000 / Math.max(w, h));
+    var c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * scale));
+    c.height = Math.max(1, Math.round(h * scale));
+    var ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    var img = ctx.getImageData(0, 0, c.width, c.height);
+    if (needsInvert(img.data)) {
+      for (var i = 0; i < img.data.length; i += 4) {
+        img.data[i] = 255 - img.data[i];
+        img.data[i + 1] = 255 - img.data[i + 1];
+        img.data[i + 2] = 255 - img.data[i + 2];
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    return c;
+  }
+
+  async function fromImage(file) {
+    if (!window.Tesseract) throw new Error(T("tm.nolib"));
+    var me = document.querySelector('script[src*="mdconvert.js"]');
+    var base = me.src.replace(/mdconvert\.js.*$/, "vendor/ocr/");
+    var langs = (langEl && langEl.value ? langEl.value : "eng").split("+");
+    progEl.hidden = false;
+    progEl.removeAttribute("value");
+    statusEl.textContent = T("tm.ocr.loading");
+    var worker = await window.Tesseract.createWorker(langs, 1, {
+      workerPath: base + "worker.min.js",
+      corePath: base + (supportsSimd() ? "tesseract-core-simd-lstm.wasm.js" : "tesseract-core-lstm.wasm.js"),
+      langPath: base + "lang",
+      gzip: true,
+      cacheMethod: "none",
+      workerBlobURL: false,
+      logger: function (m) {
+        if (m.status === "recognizing text") {
+          progEl.value = Math.round(m.progress * 100);
+          statusEl.textContent = T("tm.ocr.reading", { p: Math.round(m.progress * 100) });
+        }
+      },
+    });
+    try {
+      var canvas = await prepareImage(file);
+      var res = await worker.recognize(canvas, {}, { blocks: true });
+      var md = ocrToMarkdown(res.data.blocks, canvas.height, { tables: !tablesEl || tablesEl.checked });
+      if (!md.trim()) throw new Error(T("tm.ocr.empty"));
+      return md;
+    } finally {
+      progEl.hidden = true;
+      await worker.terminate();
+    }
+  }
+
   async function run() {
-    var f = input.files && input.files[0];
+    var f = pending || (input.files && input.files[0]);
     if (!f) return;
     var ext = (f.name.split(".").pop() || "").toLowerCase();
+    if (!ext && /^image\//.test(f.type)) ext = "png";
     nameBase = f.name.replace(/\.[^.]+$/, "") || "document";
     statusEl.textContent = T("tm.reading");
     outEl.value = "";
     actions.hidden = true;
     try {
-      var buf = await readBuffer(f);
       var md;
-      if (ext === "pdf") md = await fromPdf(buf);
+      var buf = IMAGE_EXT.test(ext) ? null : await readBuffer(f);
+      if (IMAGE_EXT.test(ext)) md = await fromImage(f);
+      else if (ext === "pdf") md = await fromPdf(buf);
       else if (ext === "docx") md = await fromDocx(buf);
       else if (ext === "xlsx" || ext === "xls" || ext === "csv") md = await fromSheet(buf);
       else throw new Error(T("tm.unsupported"));
@@ -305,6 +549,7 @@
       statusEl.textContent = T("tm.done", { n: md.length });
     } catch (e) {
       statusEl.textContent = e && e.message ? e.message : T("tm.fail");
+      if (progEl) progEl.hidden = true;
     }
   }
 
@@ -320,8 +565,39 @@
   }
 
   input.addEventListener("change", function () {
+    pending = null;
     runBtn.disabled = !(input.files && input.files.length);
     statusEl.textContent = "";
+  });
+
+  /* Paste a screenshot (Ctrl+V) or drop an image anywhere on the tool. */
+  function takeImage(file) {
+    if (!file || !/^image\//.test(file.type)) return false;
+    pending = file;
+    if (!file.name || file.name === "image.png") nameBase = "screenshot";
+    runBtn.disabled = false;
+    statusEl.textContent = T("tm.pasted");
+    run();
+    return true;
+  }
+  document.addEventListener("paste", function (e) {
+    var files = e.clipboardData && e.clipboardData.files;
+    if (files && files.length && takeImage(files[0])) e.preventDefault();
+  });
+  var card = input.closest(".panel") || document.body;
+  card.addEventListener("dragover", function (e) { e.preventDefault(); });
+  card.addEventListener("drop", function (e) {
+    var files = e.dataTransfer && e.dataTransfer.files;
+    if (files && files.length) {
+      e.preventDefault();
+      var f = files[0];
+      if (!takeImage(f)) {
+        pending = null;
+        Object.defineProperty(input, "files", { value: files, configurable: true });
+        input.dispatchEvent(new Event("change"));
+        run();
+      }
+    }
   });
   runBtn.addEventListener("click", run);
   document.getElementById("tm-md").addEventListener("click", function () {

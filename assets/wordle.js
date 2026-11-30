@@ -29,6 +29,9 @@
   var gridEl = document.getElementById("wd-grid");
   if (!gridEl) return;
   var kbEl = document.getElementById("wd-kb");
+  var inputEl = document.getElementById("wd-input");
+  var usedEl = document.getElementById("wd-used");
+  var usedEls = {};
   var msgEl = document.getElementById("wd-msg");
   var lang = (document.documentElement.lang || "en").slice(0, 2) === "id" ? "id" : "en";
   var list = WORDS[lang];
@@ -60,6 +63,15 @@
       gridEl.appendChild(rowEl);
       tiles.push(arr);
     }
+    if (usedEl && !usedEl.childElementCount) {
+      "abcdefghijklmnopqrstuvwxyz".split("").forEach(function (ch) {
+        var u = document.createElement("span");
+        u.className = "wd-u";
+        u.textContent = ch;
+        usedEls[ch] = u;
+        usedEl.appendChild(u);
+      });
+    }
     if (!kbEl.childElementCount) {
       ["qwertyuiop", "asdfghjkl", "zxcvbnm"].forEach(function (line, i) {
         var rowEl = document.createElement("div");
@@ -90,7 +102,39 @@
     msgEl.textContent = "";
     build();
     Object.keys(keyEls).forEach(function (k) { keyEls[k].removeAttribute("data-s"); });
+    Object.keys(usedEls).forEach(function (k) { usedEls[k].removeAttribute("data-s"); });
+    if (inputEl) {
+      inputEl.disabled = false;
+      inputEl.value = "";
+      focusInput();
+    }
     showStats();
+  }
+
+  /* The phone's own keyboard types into a hidden input laid over the grid. */
+  function focusInput() {
+    if (!inputEl || over) return;
+    try { inputEl.focus({ preventScroll: true }); } catch (e) {}
+  }
+  function pushToInput() {
+    if (inputEl) inputEl.value = tiles[row].map(function (d) { return d.textContent; }).join("");
+  }
+  function fromInput() {
+    if (over) { inputEl.value = ""; return; }
+    var v = inputEl.value.toLowerCase().replace(/[^a-z]/g, "").slice(0, 5);
+    if (v !== inputEl.value) inputEl.value = v;
+    for (var c = 0; c < 5; c++) {
+      var tile = tiles[row][c];
+      if (c < v.length) {
+        tile.textContent = v.charAt(c);
+        tile.setAttribute("data-filled", "1");
+      } else {
+        tile.textContent = "";
+        tile.removeAttribute("data-filled");
+      }
+    }
+    col = v.length;
+    msgEl.textContent = "";
   }
 
   function type(ch) {
@@ -98,12 +142,14 @@
     tiles[row][col].textContent = ch;
     tiles[row][col].setAttribute("data-filled", "1");
     col++;
+    pushToInput();
   }
   function back() {
     if (over || col === 0) return;
     col--;
     tiles[row][col].textContent = "";
     tiles[row][col].removeAttribute("data-filled");
+    pushToInput();
   }
 
   var RANK = { a: 1, p: 2, c: 3 };
@@ -117,8 +163,14 @@
       var k = keyEls[guess[i]];
       var cur = k.getAttribute("data-s");
       if (!cur || RANK[s] > RANK[cur]) k.setAttribute("data-s", s);
+      var u = usedEls[guess[i]];
+      if (u) {
+        var uc = u.getAttribute("data-s");
+        if (!uc || RANK[s] > RANK[uc]) u.setAttribute("data-s", s);
+      }
     });
     msgEl.textContent = "";
+    if (inputEl) inputEl.value = "";
     if (guess === answer) return finish(true);
     row++; col = 0;
     if (row === 6) finish(false);
@@ -131,6 +183,11 @@
     save("wd-" + lang, JSON.stringify(stats));
     msgEl.textContent = win ? t("wd.win", { n: row + 1 }) : t("wd.lose", { w: answer.toUpperCase() });
     showStats();
+    if (inputEl) {
+      inputEl.value = "";
+      inputEl.blur();
+      inputEl.disabled = true;
+    }
   }
 
   function press(k) {
@@ -154,6 +211,16 @@
       press(k);
     }
   });
+  if (inputEl) {
+    inputEl.addEventListener("input", fromInput);
+    inputEl.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submit();
+      }
+    });
+    gridEl.parentNode.addEventListener("click", focusInput);
+  }
   document.getElementById("wd-new").addEventListener("click", start);
   start();
 })();
