@@ -47,3 +47,11 @@ python tools/build.py
 - Teks halaman: `tools/pages_a.py` dan `tools/pages_b.py` (Inggris dan Indonesia berdampingan).
 - Teks di dalam alat (pesan, tombol): `tools/js_strings.py`.
 - Alamat situs: `tools/config.json`. Warna dan tema: `assets/style.css` dan `assets/theme.js`.
+
+
+## Fitur terbaru
+
+- **Ke Markdown dengan OCR:** halaman `tomd` menerima screenshot atau foto (PNG, JPG, WebP). Bisa dipilih lewat tombol, ditempel dengan Ctrl+V, atau dijatuhkan ke halaman. Teks, judul, daftar, dan tabel diubah jadi Markdown. Mesin OCR (Tesseract) dan data bahasa Inggris dan Indonesia ada di `assets/vendor/ocr/` dan dimuat dari situsmu sendiri, tidak dari CDN. Pertama kali dipakai mengunduh 5 sampai 8 MB.
+- **Peta lebih presisi:** jarak, keliling, dan luas dihitung di elipsoid WGS84 dengan GeographicLib, sama dengan ArcGIS dan pyproj. Titik ukur bisa digeser, tiap ruas diberi label panjang, satuan bisa metrik atau imperial, dan hasil bisa disalin atau diunduh sebagai GeoJSON. Alamat peta (`map.html#lat,lng,zoom,layer`) bisa dibagikan.
+- **Peta MapTiler (opsional):** isi `"maptiler_key": "KUNCIMU"` di `tools/config.json`. Kalau kosong, atau kuotanya habis, peta memakai OpenStreetMap dan Esri. Kunci MapTiler terlihat di halaman, jadi batasi domainnya di dashboard MapTiler.
+- **Tebak kata di HP:** ketuk kotak, lalu keyboard bawaan HP muncul. Keyboard di layar disembunyikan di layar sentuh dan diganti deret huruf yang sudah dipakai.
