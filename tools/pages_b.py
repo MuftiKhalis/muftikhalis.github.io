@@ -172,7 +172,7 @@ def map_page(L):
       </div>
       <p class="note" style="margin-top: var(--s-2);">{T('Coordinates also work in degrees: 5&deg;33&prime;N 95&deg;19&prime;E.', 'Koordinat juga bisa dalam derajat: 5&deg;33&prime;N 95&deg;19&prime;E.')}</p>"""
     return mk(L, "map", main, ("map.js",),
-              libs=("https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js", "geo.js"),
+              libs=("https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js", "vendor/geographiclib-geodesic.min.js", "geo.js"),
               css=("https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",))
 
 
@@ -543,8 +543,13 @@ def minesweeper(L):
 def wordle(L):
     T = D(L)
     panel = f"""        <div class="panel tool-card">
-          <div class="wd-grid" id="wd-grid" aria-label="{T('Guesses', 'Tebakan')}"></div>
+          <div class="wd-board">
+            <div class="wd-grid" id="wd-grid" aria-label="{T('Guesses', 'Tebakan')}"></div>
+            <input class="wd-input" id="wd-input" type="text" inputmode="text" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="5" aria-label="{T('Type your guess', 'Ketik tebakanmu')}">
+          </div>
+          <p class="note wd-tap">{T('Tap the grid to open your keyboard.', 'Ketuk kotak untuk membuka keyboard.')}</p>
           <p class="game-msg" id="wd-msg" role="status" style="text-align: center;"></p>
+          <div class="wd-used" id="wd-used" aria-hidden="true"></div>
           <div class="wd-kb" id="wd-kb"></div>
           <div class="game-bar" style="justify-content: space-between; margin: var(--s-3) 0 0;">
             <p class="note" id="wd-stats" style="margin: 0;"></p>
@@ -589,10 +594,19 @@ def quiz(L):
 
 def tomd(L):
     T = D(L)
+    default_lang = "eng" if L == "en" else "ind"
+    sel = lambda v: " selected" if v == default_lang else ""
     panel = f"""        <div class="panel tool-card stack">
-          <div class="field"><label for="tm-input">{T('File (PDF, Word, Excel or CSV)', 'File (PDF, Word, Excel, atau CSV)')}</label>
-            <input class="input" id="tm-input" type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,application/pdf"></div>
+          <div class="field"><label for="tm-input">{T('File (PDF, Word, Excel, CSV or an image)', 'File (PDF, Word, Excel, CSV, atau gambar)')}</label>
+            <input class="input" id="tm-input" type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,image/png,image/jpeg,image/webp,image/bmp,application/pdf"></div>
+          <p class="note" style="margin-top: -0.4rem;">{T('Screenshot? Paste it with Ctrl+V or drop it here. Images are read with OCR.', 'Punya screenshot? Tempel dengan Ctrl+V atau jatuhkan ke sini. Gambar dibaca dengan OCR.')}</p>
+          <div class="row2">
+            <div class="field"><label for="tm-lang">{T('Language in the image', 'Bahasa di gambar')}</label>
+              <select class="select" id="tm-lang"><option value="eng"{sel("eng")}>English</option><option value="ind"{sel("ind")}>Bahasa Indonesia</option><option value="eng+ind">English + Indonesia</option></select></div>
+            <label class="check" style="align-self: end;"><input id="tm-tables" type="checkbox" checked> {T('Detect tables', 'Deteksi tabel')}</label>
+          </div>
           <div class="conv-actions"><button class="btn" id="tm-run" type="button" disabled>{T('Convert', 'Konversi')}</button></div>
+          <progress class="meter" id="tm-progress" max="100" hidden></progress>
           <p class="note" id="tm-status" role="status"></p>
           <div class="field"><label for="tm-out">Markdown</label>
             <textarea class="input tm-out" id="tm-out" rows="14" spellcheck="false"></textarea></div>
@@ -603,17 +617,18 @@ def tomd(L):
             <button class="btn btn-quiet" id="tm-editor" type="button" data-href="markdown.html">{T('Open in editor', 'Buka di editor')}</button>
           </div>
           <ul class="facts">
-            <li>{T('<strong>PDF:</strong> works for PDFs that contain text. Headings are guessed from font size. Scanned PDFs (pictures of pages) need OCR and are not supported; tables and multi-column pages come out as plain text.', '<strong>PDF:</strong> bisa untuk PDF yang berisi teks. Judul ditebak dari ukuran huruf. PDF hasil pindai (gambar halaman) butuh OCR dan belum didukung; tabel dan halaman berkolom jadi teks biasa.')}</li>
+            <li>{T('<strong>Images and screenshots:</strong> text and tables are read with OCR. Choose the right language, use a sharp image, and check the result. Dark screenshots are handled. The first run downloads the reader (5 to 8 MB), then your browser keeps it for next time.', '<strong>Gambar dan screenshot:</strong> teks dan tabel dibaca dengan OCR. Pilih bahasa yang tepat, pakai gambar yang tajam, dan periksa hasilnya. Screenshot gelap ikut ditangani. Pertama kali akan mengunduh pembaca (5 sampai 8 MB), setelah itu disimpan browser untuk berikutnya.')}</li>
+            <li>{T('<strong>PDF:</strong> works for PDFs that contain text. Headings are guessed from font size, and tables made of aligned columns are detected. Scanned PDFs (pictures of pages) are not supported yet: take a screenshot of the page instead.', '<strong>PDF:</strong> bisa untuk PDF yang berisi teks. Judul ditebak dari ukuran huruf, dan tabel berupa kolom sejajar dideteksi. PDF hasil pindai (gambar halaman) belum didukung: ambil screenshot halamannya saja.')}</li>
             <li>{T('<strong>Word (.docx):</strong> headings, lists, tables, bold and italic are kept. Images are skipped.', '<strong>Word (.docx):</strong> judul, daftar, tabel, tebal, dan miring dipertahankan. Gambar dilewati.')}</li>
             <li>{T('<strong>Excel and CSV:</strong> every sheet becomes a table (first 2,000 rows).', '<strong>Excel dan CSV:</strong> tiap lembar menjadi tabel (2.000 baris pertama).')}</li>
           </ul>
           <p class="note">{T('Files stay on your device. Nothing is uploaded. Check the result: automatic conversion is never perfect.', 'File tetap di perangkatmu. Tidak ada yang diunggah. Periksa hasilnya: konversi otomatis tidak pernah sempurna.')}</p>
         </div>"""
-    main = tool(label(L, "tomd"), T("Turn a PDF, Word, Excel or CSV file into Markdown, edit it, then download it as .md or as a Word file.",
-                                      "Ubah file PDF, Word, Excel, atau CSV jadi Markdown, edit, lalu unduh sebagai .md atau file Word."), panel)
+    main = tool(label(L, "tomd"), T("Turn a PDF, Word, Excel or CSV file, or a screenshot, into Markdown. Edit it, then download it as .md or as a Word file.",
+                                      "Ubah file PDF, Word, Excel, CSV, atau screenshot jadi Markdown. Edit, lalu unduh sebagai .md atau file Word."), panel)
     return mk(L, "tomd", main, ("mdconvert.js",),
               libs=("vendor/pdf.min.js", "vendor/mammoth.browser.min.js", "vendor/turndown.js", "vendor/turndown-plugin-gfm.js",
-                    "vendor/xlsx.mini.min.js", "vendor/marked.min.js", "vendor/fflate.js", "md2docx.js"))
+                    "vendor/xlsx.mini.min.js", "vendor/marked.min.js", "vendor/fflate.js", "md2docx.js", "vendor/ocr/tesseract.min.js"))
 
 
 def ascii_page(L):

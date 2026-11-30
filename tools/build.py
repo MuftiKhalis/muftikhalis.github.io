@@ -34,6 +34,9 @@ except FileNotFoundError:
     pass
 SITE_URL = str(_cfg["site_url"]).rstrip("/")
 GOATCOUNTER = str(_cfg["goatcounter"]).strip()
+MAPTILER_KEY = str(_cfg.get("maptiler_key", "")).strip()
+if MAPTILER_KEY and not re.fullmatch(r"[A-Za-z0-9]+", MAPTILER_KEY):
+    raise SystemExit("tools/config.json: 'maptiler_key' must be just the key (letters and digits).")
 if GOATCOUNTER and not re.fullmatch(r"[A-Za-z0-9-]+", GOATCOUNTER):
     raise SystemExit("tools/config.json: 'goatcounter' must be just the code, for example \"mufti\" (not a URL).")
 
@@ -190,7 +193,7 @@ def shell(L, path, page, alt=None):
   <link rel="preload" href="{A("fonts/bricolage.woff2")}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="{A("fonts/instrument.woff2")}" as="font" type="font/woff2" crossorigin>
 {css_tags}  <link rel="stylesheet" href="{A("style.css")}">
-{ld}</head>
+{page.get("head_extra", "")}{ld}</head>
 <body>
   <a class="skip" href="#main">{T("Skip to content", "Lewati ke konten")}</a>
 
@@ -364,6 +367,8 @@ def main():
     for L in LANGS:
         for fn in all_pages:
             page = fn(L)
+            if page["slug"] == "map" and MAPTILER_KEY:
+                page["head_extra"] = f'  <meta name="maptiler-key" content="{MAPTILER_KEY}">\n'
             path = lpath(L, page["slug"])
             write(path, shell(L, path, page))
             count += 1
